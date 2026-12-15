@@ -127,30 +127,31 @@ ml_report_resolve_threshold() {
   fi
 }
 
-# Read a keep_recent_* setting. $1 = schema key, $2 = default.
+# Read a keep_recent_* setting into ML_KEEP_RECENT. $1 = schema key, $2 = default.
 # Missing or invalid values fall back to $2 with a note, never silently.
+# The value travels through a global instead of stdout because a command
+# substitution would run this function in a subshell and swallow its note.
 ml_report_keep_recent() {
   local schema_file value
+  ML_KEEP_RECENT="$2"
   schema_file=$(ml_report_schema_file)
   if [ ! -f "${schema_file}" ]; then
-    printf '%s\n' "$2"
     return 0
   fi
   if value=$(ml_schema_get "${schema_file}" "$1" 2>&1); then
     case "${value}" in
       ''|*[!0-9]*)
         _ml_report_note_add "${1} is not an integer (\"${value}\"); using the default of $2."
-        printf '%s\n' "$2"
         return 0
         ;;
       *)
-        printf '%s\n' "${value}"
+        ML_KEEP_RECENT="${value}"
         return 0
         ;;
     esac
   fi
   _ml_report_note_add "schema.yaml has no usable ${1}; using the default of $2."
-  printf '%s\n' "$2"
+  return 0
 }
 
 # True when the file's last byte is a newline (so byte math can be exact).
@@ -319,6 +320,8 @@ ml_report_status() {
   fi
 
   ml_report_resolve_threshold
+  ml_report_keep_recent "compression.keep_recent_decisions" "${ML_REPORT_DEFAULT_KEEP_DECISIONS}"
+  ml_report_keep_recent "compression.keep_recent_completed" "${ML_REPORT_DEFAULT_KEEP_COMPLETED}"
   _ml_report_emit_notes "${ML_THRESHOLD_NOTE}" "note:"
 
   bytes=$(ml_report_bytes "${memory_file}")
@@ -354,8 +357,10 @@ ml_report_preview() {
   fi
 
   ml_report_resolve_threshold
-  keep_dec=$(ml_report_keep_recent "compression.keep_recent_decisions" "${ML_REPORT_DEFAULT_KEEP_DECISIONS}")
-  keep_comp=$(ml_report_keep_recent "compression.keep_recent_completed" "${ML_REPORT_DEFAULT_KEEP_COMPLETED}")
+  ml_report_keep_recent "compression.keep_recent_decisions" "${ML_REPORT_DEFAULT_KEEP_DECISIONS}"
+  keep_dec="${ML_KEEP_RECENT}"
+  ml_report_keep_recent "compression.keep_recent_completed" "${ML_REPORT_DEFAULT_KEEP_COMPLETED}"
+  keep_comp="${ML_KEEP_RECENT}"
 
   if _ml_report_ends_with_newline "${memory_file}"; then
     final_nl=1

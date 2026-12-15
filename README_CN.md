@@ -240,7 +240,7 @@ bash scripts/schema.sh --get compression.trigger_chars .claude/memory/schema.yam
 Stop Hook 在 `MEMORY.md` 超过阈值时会提示，提示固定包含：总量、超出多少字节、阈值使用百分比、阈值来源，以及预览入口：
 
 ```
-[memory-loop] ⚠️  MEMORY.md is 9123 bytes, 1123 over the 8000-byte threshold (114.1% used).
+[memory-loop] ⚠️  MEMORY.md is 9123 bytes, 1123 over the 8000-byte threshold (114.0% used).
 [memory-loop]    Threshold source: schema /path/.claude/memory/schema.yaml (compression.trigger_chars).
 [memory-loop]    Preview what would be archived: /memory-loop:compress --preview
 [memory-loop]    Archive older entries: /memory-loop:compress

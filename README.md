@@ -235,7 +235,7 @@ The compression threshold resolves in this order:
 The Stop hook warns when `MEMORY.md` exceeds the threshold. The warning always states the size, how many bytes it is over, the percentage of the threshold used, where the threshold came from, and how to preview the archive:
 
 ```
-[memory-loop] ⚠️  MEMORY.md is 9123 bytes, 1123 over the 8000-byte threshold (114.1% used).
+[memory-loop] ⚠️  MEMORY.md is 9123 bytes, 1123 over the 8000-byte threshold (114.0% used).
 [memory-loop]    Threshold source: schema /path/.claude/memory/schema.yaml (compression.trigger_chars).
 [memory-loop]    Preview what would be archived: /memory-loop:compress --preview
 [memory-loop]    Archive older entries: /memory-loop:compress
