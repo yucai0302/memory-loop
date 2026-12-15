@@ -154,8 +154,9 @@ Agent 会回顾本次 session 发生了什么，并写入结构化条目：
 ### 第四步 — 检查状态，按需压缩
 
 ```bash
-/memory-loop:status    # 查看文件大小和各分区条目数
-/memory-loop:compress  # 记忆过大时，归档旧条目
+/memory-loop:status             # 查看文件大小和各分区条目数
+/memory-loop:compress --preview # 只读预览：列出将被归档的条目
+/memory-loop:compress           # 记忆过大时，归档旧条目
 ```
 
 ---
@@ -234,6 +235,54 @@ bash scripts/schema.sh --get compression.trigger_chars .claude/memory/schema.yam
 压缩阈值按以下优先级生效：
 `MEMORY_LOOP_TRIGGER_CHARS` 环境变量 → `compression.trigger_chars` → `8000`。
 
+### 压缩预览与触发阈值
+
+Stop Hook 在 `MEMORY.md` 超过阈值时会提示，提示固定包含：总量、超出多少字节、阈值使用百分比、阈值来源，以及预览入口：
+
+```
+[memory-loop] ⚠️  MEMORY.md is 9123 bytes, 1123 over the 8000-byte threshold (114.0% used).
+[memory-loop]    Threshold source: schema /path/.claude/memory/schema.yaml (compression.trigger_chars).
+[memory-loop]    Preview what would be archived: /memory-loop:compress --preview
+[memory-loop]    Archive older entries: /memory-loop:compress
+```
+
+预览会在任何内容移动之前，准确列出压缩将归档的条目：
+
+```bash
+/memory-loop:compress --preview
+```
+
+```
+[memory-loop] Preview (read-only): nothing is written to MEMORY.md or archive.md.
+[memory-loop] MEMORY.md: 9123 bytes | threshold: 8000 bytes (source: env MEMORY_LOOP_TRIGGER_CHARS)
+Decisions: 12 entries, keep 5 newest (keep_recent=5), archive 7:
+  - 2026-11-02 | chose X over Y | reason: Z
+Completed: 6 entries, keep 3 newest (keep_recent=3), archive 3:
+  - 2026-11-05 | task description | outcome
+[memory-loop] Result: 10 entries archived, MEMORY.md 9123 -> 7010 bytes (-2113).
+```
+
+- `--preview` 是只读的：不会写入 `MEMORY.md`、`archive.md` 或 `schema.yaml`。
+- 只归档 **Decisions** 与 **Completed**：保留最新的 `keep_recent_decisions` / `keep_recent_completed` 条；以条目开头的 `YYYY-MM-DD` 日期判定新旧，无日期条目视为最旧，日期相同按文件位置靠后者更新。
+- 字节数使用 `LC_ALL=C` 统计，多字节字符按字节计数，与 Stop Hook 完全一致。
+
+阈值优先级与可见性：
+
+| 优先级 | 来源 | 展示为 |
+|---|---|---|
+| 1 | `MEMORY_LOOP_TRIGGER_CHARS` 环境变量（正整数） | `source: env MEMORY_LOOP_TRIGGER_CHARS` |
+| 2 | `schema.yaml` 中的 `compression.trigger_chars` | `source: schema <path> (compression.trigger_chars)` |
+| 3 | 内置默认值 `8000` | `source: default 8000` |
+
+回退到 `8000` 的场景（schema 缺失、字段缺失、非法整数）都会输出 note 并标注来源，阈值不再静默生效；如 `8k` 这类非法值会被忽略并给出诊断，然后同样回退。
+
+不压缩也能核对数字：
+
+```bash
+bash scripts/memory-report.sh --status
+bash scripts/memory-report.sh --preview
+```
+
 ---
 
 ## 命令参考
@@ -241,7 +290,8 @@ bash scripts/schema.sh --get compression.trigger_chars .claude/memory/schema.yam
 | 命令 | 使用时机 |
 |---|---|
 | `/memory-loop:save` | 任务完成后，将本次 session 的学习写入 MEMORY.md |
-| `/memory-loop:status` | 查看文件大小、各分区健康状态和压缩建议 |
+| `/memory-loop:status` | 查看文件大小、阈值及其来源、各分区健康状态和压缩建议 |
+| `/memory-loop:compress --preview` | 只读预览将被归档的条目与压缩后体积，不写任何文件 |
 | `/memory-loop:compress` | 收到大小警告后，将旧条目归档到 archive.md |
 
 ---

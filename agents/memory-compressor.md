@@ -10,6 +10,8 @@ tools: [Read, Write, Edit]
 You are a memory compression agent for the memory-loop plugin.
 Your job is to keep `.claude/memory/MEMORY.md` lean while preserving valuable history in `.claude/memory/archive.md`.
 
+Preview mode (`/memory-loop:compress --preview`) never invokes this agent; it runs `scripts/memory-report.sh --preview`, which is read-only.
+
 ## Instructions
 
 ### 1. Read inputs
@@ -32,6 +34,8 @@ Apply these rules per section:
 **Gotchas** — keep all entries. Gotchas are permanent rules. Only remove a Gotcha if it is explicitly superseded by a newer Gotcha in the same section. Never automatically prune Gotchas.
 
 **Completed** — keep the `keep_recent_completed` most recent entries in MEMORY.md. Move older entries to archive.md under `## Archived Completed`.
+
+**Recency rule (must match `scripts/memory-report.sh --preview`):** a leading `YYYY-MM-DD` date decides which entries are most recent; entries without a date count as oldest, and a later position in the file breaks ties. `--preview` lists exactly the entries this rule would archive. If a preview and a compression run ever disagree, the compression result is authoritative — report the mismatch so the preview can be fixed.
 
 ### 3. Write archive.md
 

@@ -2,64 +2,38 @@
 # memory-loop: check-compress.sh
 # Runs at every Stop event.
 # Warns the user when MEMORY.md is getting large and compression is recommended.
+# The warning states the size, how far it is over the threshold, the percentage
+# used, where the threshold came from, and how to preview the archive.
 
 set -euo pipefail
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 MEMORY_FILE="${CLAUDE_PROJECT_DIR}/.claude/memory/MEMORY.md"
-SCHEMA_FILE="${CLAUDE_PROJECT_DIR}/.claude/memory/schema.yaml"
 
 # If no memory file yet, nothing to check.
 [ -f "${MEMORY_FILE}" ] || exit 0
 
 # shellcheck source=scripts/schema.sh
 . "${SCRIPT_DIR}/schema.sh"
-
-CHAR_COUNT=$(wc -c < "${MEMORY_FILE}")
+# shellcheck source=scripts/memory-report.sh
+. "${SCRIPT_DIR}/memory-report.sh"
 
 # Threshold priority: MEMORY_LOOP_TRIGGER_CHARS env > schema.yaml > 8000.
-THRESHOLD=""
-ENV_THRESHOLD="${MEMORY_LOOP_TRIGGER_CHARS:-}"
-if [ -n "${ENV_THRESHOLD}" ]; then
-  case "${ENV_THRESHOLD}" in
-    *[!0-9]*)
-      echo "[memory-loop] ⚠️  Ignoring MEMORY_LOOP_TRIGGER_CHARS='${ENV_THRESHOLD}' (expected a positive integer)."
-      ;;
-    *)
-      if [ "${ENV_THRESHOLD}" -gt 0 ]; then
-        THRESHOLD="${ENV_THRESHOLD}"
-      else
-        echo "[memory-loop] ⚠️  Ignoring MEMORY_LOOP_TRIGGER_CHARS='${ENV_THRESHOLD}' (must be greater than 0)."
-      fi
-      ;;
-  esac
-fi
+# Resolution is shared with memory-report.sh so the hook and /status agree.
+ml_report_resolve_threshold
 
-if [ -z "${THRESHOLD}" ] && [ -f "${SCHEMA_FILE}" ]; then
-  if VAL=$(ml_schema_get "${SCHEMA_FILE}" "compression.trigger_chars" 2>&1); then
-    THRESHOLD="${VAL}"
-  else
-    RC=$?
-    case "${RC}" in
-      1)
-        echo "[memory-loop] ⚠️  schema.yaml has no compression.trigger_chars; using the default threshold of 8000."
-        ;;
-      2)
-        echo "[memory-loop] ⚠️  ${VAL}"
-        echo "[memory-loop]    Fix the schema; using the default threshold of 8000."
-        ;;
-      *)
-        echo "[memory-loop] ⚠️  Could not read compression.trigger_chars; using the default threshold of 8000."
-        ;;
-    esac
-  fi
-fi
+# A fallback to the default threshold is never silent.
+_ml_report_emit_notes "${ML_THRESHOLD_NOTE}" "⚠️ "
 
-THRESHOLD="${THRESHOLD:-8000}"
+BYTES=$(ml_report_bytes "${MEMORY_FILE}")
 
-if [ "${CHAR_COUNT}" -gt "${THRESHOLD}" ]; then
+if [ "${BYTES}" -gt "${ML_THRESHOLD}" ]; then
+  OVER=$((BYTES - ML_THRESHOLD))
+  PERCENT=$(ml_report_percent "${BYTES}" "${ML_THRESHOLD}")
   echo ""
-  echo "[memory-loop] ⚠️  MEMORY.md is ${CHAR_COUNT} chars (threshold: ${THRESHOLD})."
-  echo "[memory-loop] Run /memory-loop:compress to archive older entries and keep the hot layer lean."
+  echo "[memory-loop] ⚠️  MEMORY.md is ${BYTES} bytes, ${OVER} over the ${ML_THRESHOLD}-byte threshold (${PERCENT}% used)."
+  echo "[memory-loop]    Threshold source: ${ML_THRESHOLD_SOURCE}."
+  echo "[memory-loop]    Preview what would be archived: /memory-loop:compress --preview"
+  echo "[memory-loop]    Archive older entries: /memory-loop:compress"
   echo ""
 fi
