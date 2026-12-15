@@ -35,27 +35,27 @@ _ml_schema_awk() {
     }
   }
 
-  # Parse a scalar value: strip a trailing comment, remove surrounding quotes,
-  # unescape \" inside double quotes, and flag unterminated quotes.
+  # Parse a scalar value: remove surrounding quotes, unescape \" inside double
+  # quotes, strip an inline comment from plain scalars, and flag unterminated
+  # quotes.
   function parse_value(raw,   i, n, c, qc, in_q, out, rest) {
     pval = ""
     perr = ""
     sub(/^[ ]+/, "", raw)
     n = length(raw)
-    qc = ""
-    in_q = 0
-    out = ""
-    for (i = 1; i <= n; i++) {
-      c = substr(raw, i, 1)
-      if (in_q) {
+
+    if (n > 0 && (substr(raw, 1, 1) == "\"" || substr(raw, 1, 1) == "\047")) {
+      qc = substr(raw, 1, 1)
+      out = ""
+      in_q = 1
+      for (i = 2; i <= n; i++) {
+        c = substr(raw, i, 1)
         if (c == qc) {
           in_q = 0
           rest = substr(raw, i + 1)
           sub(/^[ ]+/, "", rest)
           if (rest != "" && substr(rest, 1, 1) != "#") {
             perr = "unexpected characters after the closing quote"
-            pval = out
-            return out
           }
           break
         }
@@ -65,18 +65,20 @@ _ml_schema_awk() {
           continue
         }
         out = out c
-      } else {
-        if (c == "\"" || c == "\047") {
-          in_q = 1
-          qc = c
-          continue
-        }
-        if (c == "#" && (i == 1 || substr(raw, i - 1, 1) == " ")) break
-        out = out c
       }
+      if (in_q) {
+        perr = "unterminated " (qc == "\"" ? "double" : "single") "-quoted string"
+      }
+      pval = out
+      return out
     }
-    if (in_q) {
-      perr = "unterminated " (qc == "\"" ? "double" : "single") "-quoted string"
+
+    # Plain scalar: quotes are literal, a space-prefixed # starts a comment.
+    out = ""
+    for (i = 1; i <= n; i++) {
+      c = substr(raw, i, 1)
+      if (c == "#" && (i == 1 || substr(raw, i - 1, 1) == " ")) break
+      out = out c
     }
     sub(/[ ]+$/, "", out)
     pval = out
