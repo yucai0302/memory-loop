@@ -96,10 +96,27 @@ _ml_schema_awk() {
     kind[p] = k
   }
 
-  function process_key(parent, key, after, ln, indent,   p, tmp) {
+  # Nearest enclosing mapping/list-item path, ignoring trailing scalar entries.
+  # Used to locate a tab-indentation error on the field the user actually wrote.
+  function context_path(   d) {
+    d = depth
+    while (d > 0 && skind[d] != "container" && skind[d] != "item") d--
+    return spath[d]
+  }
+
+  function process_key(parent, key, after, ln, indent,   p, tmp, newblock) {
     p = (parent == "" ? key : parent "." key)
+    newblock = 0
     if ((parent SUBSEP key) in seen) {
-      emit("ERROR", ln, p, "duplicate key \"" key "\"")
+      # A duplicated block is reported once; its subtree is skipped, so child
+      # keys inside it are not reported as duplicates a second time.
+      if (!(parent in dup)) {
+        emit("ERROR", ln, p, "duplicate key \"" key "\"")
+        newblock = 1
+      }
+      dup[p] = 1
+    } else if (parent in dup) {
+      dup[p] = 1
     }
     seen[parent SUBSEP key] = 1
     add_path(p, ln, "container")
@@ -112,6 +129,10 @@ _ml_schema_awk() {
       sind[depth] = indent
       spath[depth] = p
       skind[depth] = "container"
+      if (newblock) {
+        dup_new = 1
+        dup_indent = indent
+      }
       return
     }
 
@@ -176,6 +197,10 @@ _ml_schema_awk() {
     nerr = 0
     nwarn = 0
     parse_broken = 0
+    resync = 0
+    skipping = 0
+    skip_indent = -1
+    dup_new = 0
   }
 
   {
@@ -183,19 +208,70 @@ _ml_schema_awk() {
     sub(/\r$/, "", rawline)
     if (rawline ~ /^[ \t]*$/) next
 
+    # After a tab-indentation error, skip the affected nested subtree and
+    # resynchronize at the next top-level key. This keeps --get able to read
+    # later blocks while avoiding a cascade of bogus diagnostics.
+    if (resync) {
+      rs_indent = 0
+      while (substr(rawline, rs_indent + 1, 1) == " ") rs_indent++
+      if (substr(rawline, rs_indent + 1, 1) == "\t") next
+      if (substr(rawline, rs_indent + 1) ~ /^#/) next
+      if (rs_indent > 0) next
+      resync = 0
+    }
+
+    # Inside a duplicated block: ignore its subtree up to the next sibling.
+    if (skipping) {
+      skip_cur = 0
+      while (substr(rawline, skip_cur + 1, 1) == " ") skip_cur++
+      if (skip_cur > skip_indent) next
+      # Comments and blank lines do not close the duplicated block.
+      if (substr(rawline, skip_cur + 1) ~ /^#/) next
+      skipping = 0
+    }
+
     indent = 0
     while (substr(rawline, indent + 1, 1) == " ") indent++
     if (substr(rawline, indent + 1, 1) == "\t") {
-      while (depth > 0 && sind[depth] >= indent) depth--
-      emit("ERROR", NR, spath[depth], "tab character in indentation; use spaces")
+      # A tab is an indentation error: report the field path from the current
+      # mapping context instead of the popped stack, then stop parsing.
+      tab_rest = substr(rawline, indent + 1)
+      sub(/^[ \t]+/, "", tab_rest)
+      tab_parent = context_path()
+      tab_path = tab_parent
+      if (tab_rest != "" && tab_rest !~ /^#/) {
+        if (match(tab_rest, /^[A-Za-z_][A-Za-z0-9_-]*:/)) {
+          tab_key = substr(tab_rest, 1, RLENGTH - 1)
+          tab_path = (tab_parent == "" ? tab_key : tab_parent "." tab_key)
+        } else if (tab_rest == "-" || substr(tab_rest, 1, 2) == "- ") {
+          tab_item = (tab_rest == "-" ? "" : substr(tab_rest, 3))
+          tab_list = tab_parent
+          if (tab_list ~ /\[[0-9]+\]$/) tab_list = parent_of(tab_list)
+          tab_path = tab_list "[" (idx[tab_list] + 0) "]"
+          if (match(tab_item, /^[A-Za-z_][A-Za-z0-9_-]*:/)) {
+            tab_key = substr(tab_item, 1, RLENGTH - 1)
+            tab_path = tab_path "." tab_key
+          }
+        }
+      }
+      emit("ERROR", NR, tab_path, "tab character in indentation; use spaces")
       parse_broken = 1
+      resync = 1
       next
     }
 
     rest = substr(rawline, indent + 1)
     if (rest ~ /^#/) next
 
-    while (depth > 0 && sind[depth] >= indent) depth--
+    is_seq = (rest == "-" || substr(rest, 1, 2) == "- ")
+
+    # Pop deeper levels. A sequence indicator may be aligned with its parent
+    # key ("sections:\n- name: ..."), so keep that container on the stack.
+    while (depth > 0 && sind[depth] > indent) depth--
+    if (is_seq && depth > 0 && sind[depth] == indent && skind[depth] == "item") depth--
+    if (!(is_seq && depth > 0 && sind[depth] == indent && skind[depth] == "container")) {
+      while (depth > 0 && sind[depth] >= indent) depth--
+    }
     parent = spath[depth]
     if (skind[depth] == "scalar") {
       emit("ERROR", NR, parent, "unexpected indentation under a scalar value")
@@ -204,7 +280,7 @@ _ml_schema_awk() {
       emit("ERROR", NR, parent, "indentation must be a multiple of 2 spaces")
     }
 
-    if (rest == "-" || substr(rest, 1, 2) == "- ") {
+    if (is_seq) {
       if (parent == "") {
         emit("ERROR", NR, "", "list item is not allowed at the document root")
         next
@@ -224,6 +300,11 @@ _ml_schema_awk() {
           ikey = substr(item, 1, RLENGTH - 1)
           iafter = substr(item, RLENGTH + 1)
           process_key(ipath, ikey, iafter, NR, indent + 2)
+          if (dup_new) {
+            skipping = 1
+            skip_indent = dup_indent
+            dup_new = 0
+          }
         } else {
           parse_value(item)
           val[ipath] = pval
@@ -246,6 +327,11 @@ _ml_schema_awk() {
     key = substr(rest, 1, RLENGTH - 1)
     after = substr(rest, RLENGTH + 1)
     process_key(parent, key, after, NR, indent)
+    if (dup_new) {
+      skipping = 1
+      skip_indent = dup_indent
+      dup_new = 0
+    }
   }
 
   END {
