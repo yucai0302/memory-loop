@@ -149,8 +149,9 @@ Open the project again. The session start hook automatically injects everything 
 ### Step 4 — Check health, compress when needed
 
 ```bash
-/memory-loop:status    # show file size and section counts
-/memory-loop:compress  # archive old entries when memory grows large
+/memory-loop:status             # show file size and section counts
+/memory-loop:compress --preview # list what compression would archive (read-only)
+/memory-loop:compress           # archive old entries when memory grows large
 ```
 
 ---
@@ -229,6 +230,54 @@ bash scripts/schema.sh --get compression.trigger_chars .claude/memory/schema.yam
 The compression threshold resolves in this order:
 `MEMORY_LOOP_TRIGGER_CHARS` environment variable → `compression.trigger_chars` → `8000`.
 
+### Compression preview and the trigger threshold
+
+The Stop hook warns when `MEMORY.md` exceeds the threshold. The warning always states the size, how many bytes it is over, the percentage of the threshold used, where the threshold came from, and how to preview the archive:
+
+```
+[memory-loop] ⚠️  MEMORY.md is 9123 bytes, 1123 over the 8000-byte threshold (114.1% used).
+[memory-loop]    Threshold source: schema /path/.claude/memory/schema.yaml (compression.trigger_chars).
+[memory-loop]    Preview what would be archived: /memory-loop:compress --preview
+[memory-loop]    Archive older entries: /memory-loop:compress
+```
+
+Preview shows exactly what compression would archive, before anything moves:
+
+```bash
+/memory-loop:compress --preview
+```
+
+```
+[memory-loop] Preview (read-only): nothing is written to MEMORY.md or archive.md.
+[memory-loop] MEMORY.md: 9123 bytes | threshold: 8000 bytes (source: env MEMORY_LOOP_TRIGGER_CHARS)
+Decisions: 12 entries, keep 5 newest (keep_recent=5), archive 7:
+  - 2026-11-02 | chose X over Y | reason: Z
+Completed: 6 entries, keep 3 newest (keep_recent=3), archive 3:
+  - 2026-11-05 | task description | outcome
+[memory-loop] Result: 10 entries archived, MEMORY.md 9123 -> 7010 bytes (-2113).
+```
+
+- `--preview` is read-only: it never writes `MEMORY.md`, `archive.md` or `schema.yaml`.
+- Only **Decisions** and **Completed** are pruned. The newest `keep_recent_decisions` / `keep_recent_completed` entries stay; the leading `YYYY-MM-DD` date decides recency, undated entries count as oldest, and a later position in the file breaks ties.
+- Bytes are counted with `LC_ALL=C`, so multi-byte characters count as bytes, matching the Stop hook.
+
+Threshold priority and visibility:
+
+| Priority | Source | Reported as |
+|---|---|---|
+| 1 | `MEMORY_LOOP_TRIGGER_CHARS` env var (positive integer) | `source: env MEMORY_LOOP_TRIGGER_CHARS` |
+| 2 | `compression.trigger_chars` in `schema.yaml` | `source: schema <path> (compression.trigger_chars)` |
+| 3 | built-in default `8000` | `source: default 8000` |
+
+Falling back to `8000` — missing schema, missing key, or a non-integer value — is reported with a note, so the effective threshold is never silent. Invalid values such as `8k` are ignored with a diagnostic and the same fallback.
+
+Check the numbers without compressing:
+
+```bash
+bash scripts/memory-report.sh --status
+bash scripts/memory-report.sh --preview
+```
+
 ---
 
 ## Commands reference
@@ -236,7 +285,8 @@ The compression threshold resolves in this order:
 | Command | When to use |
 |---|---|
 | `/memory-loop:save` | After completing a task — writes session learnings to MEMORY.md |
-| `/memory-loop:status` | Check file size, section health, compression recommendation |
+| `/memory-loop:status` | Check file size, threshold and its source, section health, compression recommendation |
+| `/memory-loop:compress --preview` | See which entries would be archived and the projected size — read-only, no writes |
 | `/memory-loop:compress` | When warned about file size — archives old entries to archive.md |
 
 You can also trigger saving naturally in conversation:
