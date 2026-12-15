@@ -53,6 +53,7 @@ A loop needs five building blocks — automations, worktrees, skills, connectors
 │    └── SessionStart hook fires automatically        │
 │          ├── First time? Creates .claude/memory/    │
 │          ├── Copies default schema.yaml             │
+│          ├── Validates schema.yaml (warn only)      │
 │          ├── Generates empty MEMORY.md              │
 │          └── Injects memory content into context ──►│ Claude sees past decisions,
 │                                                     │ goals, and gotchas instantly
@@ -205,6 +206,29 @@ Any section you add to `hot_layer.sections` is picked up automatically:
       format: "- [service] endpoint | note"
 ```
 
+### Validation and errors
+
+The schema is validated at every session start. Problems are printed to stdout with the line number and the full field path:
+
+```
+[memory-loop] .claude/memory/schema.yaml:37: ERROR compression.trigger_chars: expected an integer, got "8k"
+[memory-loop] schema check: 1 error(s), 0 warning(s) in .claude/memory/schema.yaml
+```
+
+Validation is advisory. It never blocks the session, and `MEMORY.md` is still injected.
+When `compression.trigger_chars` is invalid, compression checks fall back to `8000`
+instead of silently skipping the size warning. Unknown keys only produce warnings.
+
+Run the same check manually from a plugin checkout:
+
+```bash
+bash scripts/schema.sh --check .claude/memory/schema.yaml
+bash scripts/schema.sh --get compression.trigger_chars .claude/memory/schema.yaml
+```
+
+The compression threshold resolves in this order:
+`MEMORY_LOOP_TRIGGER_CHARS` environment variable → `compression.trigger_chars` → `8000`.
+
 ---
 
 ## Commands reference
@@ -242,12 +266,9 @@ CLAUDE.md is for project conventions you write once. MEMORY.md is dynamic state 
 
 - Claude Code v2.0+
 - bash (macOS / Linux / WSL)
-- `yq` *(optional — for per-project compression thresholds)*
+- POSIX `awk` (preinstalled on macOS / Linux / WSL)
 
-```bash
-brew install yq   # macOS
-snap install yq   # Linux
-```
+No `yq`, Python, or other dependencies are required.
 
 ---
 

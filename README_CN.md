@@ -53,6 +53,7 @@ Addy Osmani 在 [Loop Engineering](https://addyosmani.com/blog/loop-engineering/
 │    └── SessionStart Hook 自动触发                    │
 │          ├── 首次使用？自动创建 .claude/memory/      │
 │          ├── 复制默认 schema.yaml                    │
+│          ├── 校验 schema.yaml（仅告警）              │
 │          ├── 生成空的 MEMORY.md                      │
 │          └── 将记忆内容注入 context ───────────────►│ Claude 立即获知
 │                                                     │ 过往决策、目标和已知坑
@@ -210,6 +211,29 @@ compression:
       format: "- [服务] 端点 | 注意事项"
 ```
 
+### 校验与错误提示
+
+每次 Session 启动时都会校验 schema。问题会输出到 stdout，并带行号和完整字段路径：
+
+```
+[memory-loop] .claude/memory/schema.yaml:37: ERROR compression.trigger_chars: expected an integer, got "8k"
+[memory-loop] schema check: 1 error(s), 0 warning(s) in .claude/memory/schema.yaml
+```
+
+校验只做提示，不会阻断 Session，`MEMORY.md` 仍会正常注入。
+当 `compression.trigger_chars` 非法时，压缩检查会回退到 `8000`，而不是静默跳过体积警告。
+未知字段只会产生警告，不会报错。
+
+在插件仓库中可手动执行同样的校验：
+
+```bash
+bash scripts/schema.sh --check .claude/memory/schema.yaml
+bash scripts/schema.sh --get compression.trigger_chars .claude/memory/schema.yaml
+```
+
+压缩阈值按以下优先级生效：
+`MEMORY_LOOP_TRIGGER_CHARS` 环境变量 → `compression.trigger_chars` → `8000`。
+
 ---
 
 ## 命令参考
@@ -242,12 +266,9 @@ CLAUDE.md 是一次性写入的项目规范，MEMORY.md 是每次 session 都会
 
 - Claude Code v2.0+
 - bash（macOS / Linux / WSL）
-- `yq`（可选，用于读取 schema 中的压缩阈值配置）
+- POSIX `awk`（macOS / Linux / WSL 自带）
 
-```bash
-brew install yq   # macOS
-snap install yq   # Linux
-```
+无需安装 `yq`、Python 或其他依赖。
 
 ---
 
