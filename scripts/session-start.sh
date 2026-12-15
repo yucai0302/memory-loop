@@ -6,6 +6,7 @@
 
 set -euo pipefail
 
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 MEMORY_DIR="${CLAUDE_PROJECT_DIR}/.claude/memory"
 MEMORY_FILE="${MEMORY_DIR}/MEMORY.md"
 SCHEMA_FILE="${MEMORY_DIR}/schema.yaml"
@@ -26,6 +27,14 @@ if [ ! -f "${MEMORY_FILE}" ]; then
   sed "s/{{DATE}}/${DATE}/" "${PLUGIN_ROOT}/templates/MEMORY.md.tpl" > "${MEMORY_FILE}"
   echo "[memory-loop] Initialized project memory at .claude/memory/MEMORY.md"
   echo "[memory-loop] Edit .claude/memory/schema.yaml to customize tracked fields."
+fi
+
+# ── Validate: warn about schema problems without blocking the session ─────────
+
+if [ -f "${SCHEMA_FILE}" ] && [ -f "${SCRIPT_DIR}/schema.sh" ]; then
+  # shellcheck source=scripts/schema.sh
+  . "${SCRIPT_DIR}/schema.sh"
+  ml_schema_check "${SCHEMA_FILE}" quiet
 fi
 
 # ── Inject: print memory content into session context ─────────────────────────
